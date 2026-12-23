@@ -1,13 +1,12 @@
-"""Veri kaynakları. Yalnızca herkese açık uçlar; anahtar alan ya da emir veren metot yoktur."""
+"""USDT-M sürekli vadeli piyasa verisi. Yalnızca herkese açık uçlar; anahtar alan ya da emir veren metot yoktur."""
 from __future__ import annotations
 
 import asyncio
-import csv
 import shutil
 import json
 import time
 
-from .config import HOUR, ROOT, TF_MS, DAY
+from .config import NON_CRYPTO
 
 RETRY_WAITS = (1, 2, 4, 8)  # 429/418: en fazla 5 deneme
 
@@ -27,20 +26,26 @@ async def with_backoff(call, retry_on: tuple, sleep=asyncio.sleep):
 
 
 class CcxtSource:
-    """ccxt üzerinden herkese açık piyasa verisi."""
+    """ccxt üzerinden herkese açık vadeli piyasa verisi. İçeride semboller "BTC/USDT" biçimindedir."""
+
+    CLASSES = {"binance": "binanceusdm", "okx": "okx", "bybit": "bybit"}
+    MAX_CANDLES = {"binance": 1000, "okx": 300, "bybit": 1000}
 
     def __init__(self, name: str, concurrency: int = 8):
         import ccxt.async_support as ccxt
 
         self.name = name
         opts = {"enableRateLimit": True, "timeout": 20_000}
-        if name == "binance":
-            opts["options"] = {"defaultType": "spot", "fetchMarkets": {"types": ["spot"]}}
-        self._ex = getattr(ccxt, name)(opts)
+        if name == "okx":
+            opts["options"] = {"defaultType": "swap", "fetchMarkets": {"types": ["swap"]}}
+        elif name == "bybit":
+            opts["options"] = {"defaultType": "swap", "fetchMarkets": {"types": ["linear"]}}
+        self._ex = getattr(ccxt, self.CLASSES[name])(opts)
         self._ex.aiohttp_trust_env = True
         self._retry = (ccxt.RateLimitExceeded, ccxt.DDoSProtection, ccxt.NetworkError)
         self._errors = ccxt.BaseError
         self._sem = asyncio.Semaphore(concurrency)
+        self._markets: dict | None = None
         self.requests = 0
 
     def now_ms(self) -> int:
@@ -60,39 +65,157 @@ class CcxtSource:
         return await self._call(self._ex.fetch_time)
 
     async def markets(self) -> dict:
-        raw = await self._call(self._ex.load_markets)
-        out = {}
-        for s, m in raw.items():
-            if m.get("spot") and m.get("quote") == "USDT":
-                tick = (m.get("precision") or {}).get("price") or 0
-                step = (m.get("precision") or {}).get("amount") or 0
-                out[s] = {"base": m["base"], "active": m.get("active") is not False,
-                          "tick": float(tick), "step": float(step)}
-        return out
+        """Yalnızca USDT teminatlı sürekli kripto kontratları."""
+        if self._markets is None:
+            raw = await self._call(self._ex.load_markets)
+            out = {}
+            for m in raw.values():
+                if not (m.get("swap") and m.get("linear") and m.get("quote") == "USDT"):
+                    continue
+                info = m.get("info") or {}
+                if self.name == "binance" and (info.get("contractType") != "PERPETUAL"
+                                               or info.get("underlyingType") != "COIN"):
+                    continue
+                if m["base"] in NON_CRYPTO:
+                    continue
+                prec = m.get("precision") or {}
+                out[f"{m['base']}/USDT"] = {"base": m["base"], "active": m.get("active") is not False,
+                                            "tick": float(prec.get("price") or 0),
+                                            "step": float(prec.get("amount") or 0), "id": m["symbol"]}
+            self._markets = out
+        return self._markets
+
+    async def refresh_markets(self):
+        self._markets = None
+        self._ex.markets = None
+
+    async def resolve(self, symbol: str) -> tuple[str, float]:
+        """(borsadaki sembol, fiyat çarpanı). Binance'in 1000PEPE'si başka borsada PEPE olabilir."""
+        markets = await self.markets()
+        if symbol in markets:
+            return markets[symbol]["id"], 1.0
+        base = symbol.split("/")[0]
+        for prefix, factor in (("1000000", 1e6), ("1000", 1e3)):
+            plain = f"{base.removeprefix(prefix)}/USDT"
+            if base.startswith(prefix) and plain in markets:
+                return markets[plain]["id"], factor
+        raise SourceError(f"{self.name}: {symbol} listeli değil")
 
     async def has(self, symbol: str) -> bool:
-        return symbol in await self.markets()
+        try:
+            await self.resolve(symbol)
+            return True
+        except SourceError:
+            return False
 
     async def ohlcv(self, symbol: str, tf: str, since: int, limit: int = 1000) -> list:
-        return await self._call(self._ex.fetch_ohlcv, symbol, tf, since, limit)
+        market, k = await self.resolve(symbol)
+        rows = await self._call(self._ex.fetch_ohlcv, market, tf, since, min(limit, self.MAX_CANDLES[self.name]))
+        return [[r[0], *(None if x is None else x * k for x in r[1:5]), r[5]] for r in rows]
+
+    async def _book_top(self, symbols=None) -> dict:
+        """Vadeli 24 saatlik özetinde alış/satış yoktur; en iyi fiyatlar ayrı uçtan gelir."""
+        if not self._ex.has.get("fetchBidsAsks"):
+            return {}
+        return await self._call(self._ex.fetch_bids_asks, symbols)
 
     async def ticker(self, symbol: str) -> dict:
-        t = await self._call(self._ex.fetch_ticker, symbol)
-        return {"bid": t.get("bid") or t.get("last"), "ask": t.get("ask") or t.get("last"),
-                "last": t.get("last"), "ts": t.get("timestamp") or self.now_ms()}
+        market, k = await self.resolve(symbol)
+        t = await self._call(self._ex.fetch_ticker, market)
+        top = (await self._book_top([market])).get(market, {})
+        last = t.get("last")
+        if not last:
+            raise SourceError(f"{self.name}: {symbol} anlık fiyatı yok")
+        return {"bid": (top.get("bid") or t.get("bid") or last) * k, "ask": (top.get("ask") or t.get("ask") or last) * k,
+                "last": last * k, "ts": self.now_ms()}
 
     async def tickers(self) -> dict:
+        markets = await self.markets()
         raw = await self._call(self._ex.fetch_tickers)
+        top = await self._book_top()
         now = self.now_ms()
-        return {s: {"quote_volume": t.get("quoteVolume") or 0.0, "bid": t.get("bid"), "ask": t.get("ask"),
-                    "last": t.get("last"), "ts": t.get("timestamp") or now} for s, t in raw.items()}
+        out = {}
+        for s, m in markets.items():
+            t, b = raw.get(m["id"]), top.get(m["id"], {})
+            if t:
+                out[s] = {"quote_volume": t.get("quoteVolume") or 0.0, "bid": b.get("bid") or t.get("bid"),
+                          "ask": b.get("ask") or t.get("ask"), "last": t.get("last"), "ts": now}
+        return out
 
     async def order_book(self, symbol: str) -> dict:
-        limit = 100  # kucoin 20 ya da 100 kabul eder
-        return await self._call(self._ex.fetch_order_book, symbol, limit)
+        market, k = await self.resolve(symbol)
+        size = (self._ex.market(market).get("contractSize") or 1.0)
+        book = await self._call(self._ex.fetch_order_book, market, 100)
+        return {side: [[p * k, q * size / k] for p, q, *_ in book[side]] for side in ("bids", "asks")}
+
+    async def funding_rates(self) -> dict[str, float]:
+        """Şu anki fonlama oranları (pozitif: AL tarafı öder)."""
+        markets = await self.markets()
+        raw = await self._call(self._ex.fetch_funding_rates)
+        return {s: raw[m["id"]]["fundingRate"] for s, m in markets.items()
+                if m["id"] in raw and raw[m["id"]].get("fundingRate") is not None}
+
+    async def funding_history(self, symbol: str, since: int) -> list[tuple[int, float]]:
+        market, _ = await self.resolve(symbol)
+        rows = await self._call(self._ex.fetch_funding_rate_history, market, since, 1000)
+        return [(int(r["timestamp"]), float(r["fundingRate"])) for r in rows]
 
     async def close(self):
         await self._ex.close()
+
+
+class FallbackSource:
+    """İkinci kaynak boş dönerse sıradakine geçer (Vibe-Trading deseni), token başına."""
+
+    def __init__(self, *sources):
+        self.sources = sources
+        self.name = sources[0].name
+
+    @property
+    def requests(self) -> int:
+        return sum(s.requests for s in self.sources)
+
+    async def _first(self, method: str, *args):
+        error: SourceError | None = None
+        for source in self.sources:
+            try:
+                out = await getattr(source, method)(*args)
+                if out:
+                    return out
+            except SourceError as e:
+                error = e
+        if error:
+            raise error
+        return []
+
+    async def markets(self) -> dict:
+        merged: dict = {}
+        failures = 0
+        for source in self.sources:
+            try:
+                merged = {**await source.markets(), **merged}
+            except SourceError:
+                failures += 1
+        if failures == len(self.sources):
+            raise SourceError("ikinci kaynakların hiçbiri yanıt vermiyor")
+        return merged
+
+    async def refresh_markets(self):
+        for s in self.sources:
+            await s.refresh_markets()
+
+    async def has(self, symbol: str) -> bool:
+        for s in self.sources:
+            if await s.has(symbol):
+                return True
+        return False
+
+    async def ohlcv(self, symbol, tf, since, limit=1000):
+        return await self._first("ohlcv", symbol, tf, since, limit)
+
+    async def close(self):
+        for s in self.sources:
+            await s.close()
 
 
 class KrakenCliCheck:
@@ -113,93 +236,3 @@ class KrakenCliCheck:
             return float(next(iter(data.values()))["c"][0])
         except (asyncio.TimeoutError, ValueError, KeyError, StopIteration, TypeError, AttributeError):
             return None
-
-
-class MockSource:
-    """data/mock altındaki sabit CSV mumları. Zamanlar, son mum yeni kapanmış olacak şekilde kaydırılır."""
-
-    name = "mock"
-
-    def __init__(self, directory=ROOT / "data" / "mock", clock=None):
-        self.clock = clock or (lambda: int(time.time() * 1000))
-        self.offset = 0                       # testlerde saati ileri almak için
-        self.requests = 0
-        self.price_override: dict[str, float] = {}
-        rows = {}
-        for path in sorted(directory.glob("*.csv")):
-            with path.open() as fh:
-                rows[path.stem + "/USDT"] = [[float(r[k]) for k in ("i", "o", "h", "l", "c", "v")]
-                                             for r in csv.DictReader(fh)]
-        if not rows:
-            raise SourceError("mock veri bulunamadı")
-        self._rows = rows
-        # Çapa: başlangıç saatine sabit; saat ileri alınınca veri yerinde kalır.
-        anchor = self.now_ms() // HOUR * HOUR
-        four = 4 * HOUR
-        anchor_open = anchor - HOUR
-        self._base = {s: anchor_open - int(r[-1][0]) * HOUR for s, r in rows.items()}
-        self._anchor_4h = four
-
-    def now_ms(self) -> int:
-        return self.clock() + self.offset
-
-    async def server_time(self) -> int:
-        return self.now_ms()
-
-    async def markets(self) -> dict:
-        return {s: {"base": s.split("/")[0], "active": True, "tick": 1e-8, "step": 1e-6} for s in self._rows}
-
-    async def has(self, symbol: str) -> bool:
-        return symbol in self._rows
-
-    def _series(self, symbol: str) -> list:
-        rows = self._rows[symbol]
-        base = self._base[symbol]
-        out = [[base + int(i) * HOUR, o, h, l, c, v] for i, o, h, l, c, v in rows]
-        # Saat ileri alındıysa düz mumlarla devam et.
-        last, price = out[-1][0], self.price_override.get(symbol, out[-1][4])
-        t = last + HOUR
-        while t <= self.now_ms():
-            out.append([t, price, price * 1.001, price * 0.999, price, 100.0])
-            t += HOUR
-        return out
-
-    async def ohlcv(self, symbol: str, tf: str, since: int, limit: int = 1000) -> list:
-        self.requests += 1
-        series = self._series(symbol)
-        if tf != "1h":
-            step = TF_MS.get(tf, DAY)
-            if step < HOUR:
-                series = [[t + k * step, o, h, l, c, v / 4] for t, o, h, l, c, v in series[-200:] for k in range(4)]
-            else:
-                grouped: dict[int, list] = {}
-                for t, o, h, l, c, v in series:
-                    key = t // step * step
-                    g = grouped.get(key)
-                    if g is None:
-                        grouped[key] = [key, o, h, l, c, v]
-                    else:
-                        g[2], g[3], g[4], g[5] = max(g[2], h), min(g[3], l), c, g[5] + v
-                series = list(grouped.values())
-        return [r for r in series if r[0] >= since][:limit]
-
-    def _last(self, symbol: str) -> float:
-        return self.price_override.get(symbol) or self._rows[symbol][-1][4]
-
-    async def ticker(self, symbol: str) -> dict:
-        p = self._last(symbol)
-        return {"bid": p * 0.9999, "ask": p * 1.0001, "last": p, "ts": self.now_ms()}
-
-    async def tickers(self) -> dict:
-        out = {}
-        for s, rows in self._rows.items():
-            t = await self.ticker(s)
-            out[s] = {"quote_volume": sum(r[4] * r[5] for r in rows[-24:]), **t}
-        return out
-
-    async def order_book(self, symbol: str) -> dict:
-        p = self._last(symbol)
-        return {"bids": [[p * 0.999, 1e9 / p]], "asks": [[p * 1.001, 1e9 / p]]}
-
-    async def close(self):
-        pass

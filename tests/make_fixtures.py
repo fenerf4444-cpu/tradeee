@@ -1,10 +1,10 @@
-"""data/mock altındaki 5 sabit CSV'yi üretir (tohumlu, tekrar üretilebilir). Fiyatlar temsilîdir."""
+"""YALNIZCA TESTLER için tests/fixtures altındaki sentetik mumları üretir (tohumlu)."""
 import csv
 from pathlib import Path
 
 import numpy as np
 
-OUT = Path(__file__).resolve().parent.parent / "data" / "mock"
+OUT = Path(__file__).resolve().parent / "fixtures"
 N = 1600
 
 

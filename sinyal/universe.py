@@ -40,19 +40,18 @@ def depth_within(book: dict, pct: float = 0.01) -> float:
     return min(bids, asks)
 
 
-async def check_symbol(cfg: Config, primary, secondary_markets, symbol, market, ticker, now,
-                       mock: bool) -> str | None:
-    if symbol not in secondary_markets:
+async def check_symbol(cfg: Config, primary, secondary, symbol, market, ticker, now) -> str | None:
+    if not await secondary.has(symbol):
         return "ikinci borsada listeli değil"
     sp = spread_of(ticker)
     if sp is None or sp > cfg.max_spread:
         return "alış-satış farkı geniş"
     try:
         days = await primary.ohlcv(symbol, "1d", now - (cfg.min_history_days + 10) * DAY, 1000)
-        if not mock and (not days or days[0][0] > now - cfg.min_history_days * DAY):
+        if (not days or days[0][0] > now - cfg.min_history_days * DAY):
             return f"{cfg.min_history_days} günden yeni"
         recent = [r[4] * r[5] for r in days[-8:-1]]
-        if recent and not mock:
+        if recent:
             med = statistics.median(recent)
             if med <= 0 or not 0.1 <= ticker["quote_volume"] / med <= 10:
                 return "hacim şüpheli (7 günlük ortancadan 10 kat farklı)"
@@ -68,10 +67,9 @@ async def check_symbol(cfg: Config, primary, secondary_markets, symbol, market, 
     return None
 
 
-async def select(cfg: Config, primary, secondary, previous: list[str], open_symbols: set[str], now: int,
-                 mock: bool = False) -> dict:
+async def select(cfg: Config, primary, secondary, previous: list[str], open_symbols: set[str], now: int) -> dict:
     markets = await primary.markets()
-    second = await secondary.markets()
+    await secondary.markets()
     tickers = await primary.tickers()
     bases = {m["base"] for m in markets.values()}
     excluded: dict[str, str] = {}
@@ -86,7 +84,7 @@ async def select(cfg: Config, primary, secondary, previous: list[str], open_symb
     ranks = {s: i + 1 for i, s in enumerate(pool)}
     scope = pool[: cfg.universe_exit_rank]
     checks = await asyncio.gather(*[
-        check_symbol(cfg, primary, second, s, markets[s], tickers[s], now, mock) for s in scope])
+        check_symbol(cfg, primary, secondary, s, markets[s], tickers[s], now) for s in scope])
     members = []
     for s, why in zip(scope, checks):
         if why:

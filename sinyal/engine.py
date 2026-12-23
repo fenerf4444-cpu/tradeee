@@ -56,7 +56,7 @@ class Engine:
         self.store = Store(db, self.ledger.lock)
         self.loader = Loader(cfg, self.store, primary, secondary, third)
         self.book = PaperBook(cfg, self.ledger)
-        self.mock = primary.name == "mock"
+        self.funding: dict[str, float] = {}
         self.lock = asyncio.Lock()
         self.listeners: set[asyncio.Queue] = set()
         self.frames: dict = {}
@@ -94,8 +94,11 @@ class Engine:
             self.universe = latest[1]
             return self.universe
         previous = latest[1]["members"] if latest else []
+        for source in (self.primary, self.secondary):
+            if hasattr(source, "refresh_markets"):   # yeni listelenen ve kaldırılan kontratlar
+                await source.refresh_markets()
         open_symbols = {t["symbol"] for t in self.book.active()}
-        body = await universe.select(self.cfg, self.primary, self.secondary, previous, open_symbols, now, self.mock)
+        body = await universe.select(self.cfg, self.primary, self.secondary, previous, open_symbols, now)
         self.store.save_universe(day, body)
         self.ledger.append(now, "evren", {"day": day, "members": body["members"],
                                           "excluded_count": len(body["excluded"])})
@@ -127,6 +130,11 @@ class Engine:
         except SourceError as e:
             return self._halt(now, str(e))
         members = uni["members"]
+        try:
+            self.funding = await self.primary.funding_rates()
+        except SourceError:
+            self.funding = {}
+            self.warning = "Fonlama ücreti bilgisi alınamadı."
         tasks = {s: asyncio.create_task(self.loader.load(s, server)) for s in members}
         _, late = await asyncio.wait(tasks.values(), timeout=self.cfg.scan_deadline_s)
         for t in late:
@@ -164,7 +172,7 @@ class Engine:
             ctx = features.context_at(cs, s, row["t"])
             rank = uni["ranks"].get(s, 100)
             self.info[s] = {"state": WATCHING, "price": row["c"], "row": row, "ctx": ctx, "rank": rank,
-                            "group": liquidity_group(rank), "btc_crash": btc_crash,
+                            "group": liquidity_group(rank), "btc_crash": btc_crash, "funding": self.funding.get(s),
                             "direction": {1: "Yukarı", -1: "Aşağı"}.get(row["dir4"], "Yatay"),
                             "data_hash": data_hash(frames[s]), "last_t": int(frames[s].t.iloc[-1]),
                             "bars": len(frames[s])}
@@ -256,12 +264,14 @@ class Engine:
     async def _make_card(self, cand: Candidate, score: float, val: dict, *, suffix: str = "",
                          kind: str = "tarama") -> dict | None:
         cfg, info = self.cfg, self.info[cand.symbol]
-        verdict = await agents.review(cand, {"group": info["group"], "open_corr": self._open_corr(cand.symbol)})
+        verdict = await agents.review(cand, {"group": info["group"], "open_corr": self._open_corr(cand.symbol),
+                                             "funding": info.get("funding"), "funding_warn": cfg.funding_warn})
         now = self.now()
         record = {"evren": self.universe and self.store.latest_universe()[0], "data_hash": info["data_hash"],
                   "last_t": info["last_t"], "bars": info["bars"], "kural": RULE_VERSION,
                   "aday": cand.as_dict(), "params": val["params"], "expected_r": val["expected_r"],
-                  "puan_ham": score, "ajanlar": verdict, "tur": kind, "group": info["group"]}
+                  "puan_ham": score, "ajanlar": verdict, "tur": kind, "group": info["group"],
+                  "btc_crash": info["btc_crash"]}
         if verdict["veto"]:
             self.ledger.append(now, "veto", clean(record))
             return None
@@ -479,17 +489,22 @@ class Engine:
             try:
                 rows = await self.primary.ohlcv(symbol, "1h", since // HOUR * HOUR, 1000)
                 ticker = await self.primary.ticker(symbol)
+                opened = [t for t in mine if t["status"] == "acik"]
+                rates = await self.primary.funding_history(symbol, min(t["opened_at"] for t in opened)) \
+                    if opened else []
             except SourceError:
                 continue
             for r in quality.closed_only(rows, HOUR, now):
                 if r[0] < since:  # işlemden önceki mum parçaları sayılmaz
                     continue
+                self.book.on_funding(symbol, [x for x in rates if x[0] <= r[0] + HOUR], r[4])
                 self.book.on_price(int(r[0]) + HOUR - 1, symbol, r[1], r[2], r[3])
                 for t in self.book.active():
                     if t["symbol"] == symbol:
                         t["checked_until"] = int(r[0]) + HOUR
             if not quality.ticker_problem(ticker, now):
                 p = ticker["last"]
+                self.book.on_funding(symbol, [x for x in rates if x[0] <= now], p)
                 self.book.on_price(now, symbol, p, p, p)
         return before != [(t["id"], t["status"]) for t in self.book.active()]
 

@@ -8,8 +8,8 @@
 </head>
 <body class="bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen">
 <main class="mx-auto max-w-xl px-4 pb-24 pt-4">
-  <div id="demo" hidden class="mb-3 rounded-xl bg-violet-600 px-4 py-2 text-center font-semibold text-white">DEMO: sahte verilerle çalışıyor</div>
   <p class="mb-3 text-center text-sm text-slate-500 dark:text-slate-400">Sanal parayla deneme. Yatırım tavsiyesi değildir.</p>
+  <p class="-mt-2 mb-3 text-center text-xs text-slate-500">Binance USDT vadeli · hacimde ilk 100 · kaldıraçsız</p>
   <header class="mb-4">
     <div class="flex items-center justify-between gap-2">
       <h1 class="text-2xl font-bold">Bugünün fırsatları</h1>
@@ -146,7 +146,6 @@ function tradeRow(t) {
 async function refresh() {
   try {
     const [data, trades] = await Promise.all([api("/firsatlar"), api("/islemler")]);
-    $("demo").hidden = !data.demo;
     $("scan").textContent = `Son tarama: ${clock(data.tarama_saati)}`;
     $("btc").textContent = data.btc;
     const warn = data.sorun || data.uyari;
@@ -189,7 +188,7 @@ async function openDetail(symbol) {
   $("dprice").textContent = detail.fiyat == null ? "" : `${fmt(detail.fiyat)} USDT`;
   $("ddir").textContent = {"Yukarı": "▲ Yukarı", "Aşağı": "▼ Aşağı", "Yatay": "► Yatay"}[detail.yon] || "";
   $("drisk").hidden = !detail.risk; $("drisk").textContent = detail.risk ? `Risk: ${detail.risk}` : "";
-  $("dstate").textContent = `Durum: ${detail.durum}`;
+  $("dstate").textContent = `Durum: ${detail.durum}` + (detail.fonlama == null ? "" : ` · Fonlama: %${(detail.fonlama * 100).toLocaleString("tr-TR", {maximumFractionDigits: 4})}`);
   const has = detail.durum !== "verisi yetersiz, değerlendirilmiyor";
   document.querySelectorAll(".kind").forEach(b => b.disabled = !has);
   showCard(detail.kart, !has ? "Bu tokenın verisi yetersiz, değerlendirmiyorum." : "Bir yön seç, o an için bakayım.");

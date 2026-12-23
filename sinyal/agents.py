@@ -67,7 +67,18 @@ async def risk_officer(c, ctx) -> dict:
     return _ok()
 
 
-AGENTS = (("boga", bull), ("ayi", bear), ("seytan", devil), ("risk", risk_officer))
+async def funding_analyst(c, ctx) -> dict:
+    """Vadelide kalabalık taraf yüksek fonlama öder."""
+    rate = ctx.get("funding")
+    if rate is None:
+        return _ok()
+    paid = rate if c.direction == "AL" else -rate
+    if paid > ctx.get("funding_warn", 0.0005):
+        return _doubt(-0.15, f"fonlama={rate:.4%}", "Bu yönde işlem tutmanın ücreti şu an yüksek.")
+    return _ok()
+
+
+AGENTS = (("fonlama", funding_analyst), ("boga", bull), ("ayi", bear), ("seytan", devil), ("risk", risk_officer))
 
 
 async def review(candidate, ctx: dict, agents=AGENTS, timeout: float = TIMEOUT_S) -> dict:

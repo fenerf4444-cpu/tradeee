@@ -1,4 +1,4 @@
-"""Faz 1 uçtan uca testleri: sahte veriyle gerçek sunucu ve gerçek tarayıcı."""
+"""Uçtan uca arayüz testleri. Sentetik veri yalnızca testtedir (tests/fake_app.py)."""
 import os
 import socket
 import subprocess
@@ -22,9 +22,8 @@ def free_port():
 @pytest.fixture
 def server(tmp_path):
     port = free_port()
-    env = os.environ | {"SINYAL_SOURCE": "mock", "SINYAL_TEST": "1", "SINYAL_VAR": str(tmp_path)}
-    proc = subprocess.Popen([sys.executable, "-m", "sinyal", "--port", str(port)], cwd=ROOT, env=env,
-                            stdout=subprocess.DEVNULL)
+    proc = subprocess.Popen([sys.executable, "tests/fake_app.py", "--port", str(port), "--var", str(tmp_path)],
+                            cwd=ROOT, stdout=subprocess.DEVNULL)
     url = f"http://127.0.0.1:{port}"
     for _ in range(150):
         try:
@@ -157,5 +156,6 @@ def test_weekly_summary_and_touch_targets(page):
     page.locator("#weekly").click()
     expect(page.locator("#weeklytext")).to_contain_text("Son 7 günde 3 öneri")
     page.locator(".card[data-symbol='ETH/USDT']").click()
+    expect(page.locator("#openbtn")).to_be_enabled()
     for box in page.locator("#detail button").all():
         assert box.bounding_box()["height"] >= 56

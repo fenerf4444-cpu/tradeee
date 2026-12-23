@@ -8,15 +8,15 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import demo, risk, text_tr
+from . import risk, text_tr
 from .config import Config, DAY, ROOT
 from .engine import Blocked, Engine, NO_DATA, RISK_LEVELS, Stale, clean
-from .sources import CcxtSource, KrakenCliCheck, MockSource, SourceError
+from .sources import CcxtSource, FallbackSource, KrakenCliCheck, SourceError
 
 log = logging.getLogger("sinyal")
 
@@ -35,13 +35,9 @@ class Close(BaseModel):
 
 
 def build_engine(cfg: Config) -> Engine:
-    if cfg.source == "mock":
-        source = MockSource()
-        engine = Engine(cfg, source, source)
-        demo.seed(engine.store)
-        return engine
     primary = CcxtSource(cfg.primary_exchange, cfg.concurrency)
-    secondary = CcxtSource(cfg.secondary_exchange, cfg.concurrency)
+    secondary = FallbackSource(CcxtSource(cfg.secondary_exchange, cfg.concurrency),
+                               CcxtSource(cfg.fallback_exchange, cfg.concurrency))
     return Engine(cfg, primary, secondary, KrakenCliCheck() if KrakenCliCheck.available() else None)
 
 
@@ -77,9 +73,9 @@ async def refresh_prices(engine: Engine):
         engine.info.setdefault(symbol, {"state": NO_DATA})["live"] = ticker["last"]
 
 
-def create_app(cfg: Config | None = None) -> FastAPI:
+def create_app(cfg: Config | None = None, engine: Engine | None = None) -> FastAPI:
     cfg = cfg or Config()
-    engine = build_engine(cfg)
+    engine = engine or build_engine(cfg)
 
     async def guard(job, name):
         try:
@@ -111,8 +107,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         scheduler.shutdown(wait=False)
         first.cancel()
         await engine.primary.close()
-        if engine.secondary is not engine.primary:
-            await engine.secondary.close()
+        await engine.secondary.close()
 
     app = FastAPI(title="Sinyal", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.engine = engine
@@ -154,7 +149,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         return {"tarama_saati": engine.scan_at, "sonraki_tarama": nxt, "simdi": now, "kartlar": cards,
                 "net_sinyal_yok": not cards and not loading, "yukleniyor": loading, "metin_tr": message,
                 "btc": engine.btc_dir, "sorun": text_tr.DATA_PROBLEM if engine.problem else None,
-                "uyari": engine.warning, "demo": engine.mock, "sabit_uyari": text_tr.DISCLAIMER}
+                "uyari": engine.warning, "sabit_uyari": text_tr.DISCLAIMER}
 
     @app.get("/tokenlar")
     async def tokens():
@@ -176,7 +171,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         volatility = info["row"].get("atr_pct") or 0
         level = card["risk"] if card else RISK_LEVELS[0 if volatility < 0.01 else 1 if volatility < 0.025 else 2]
         return clean({"sembol": symbol, "durum": "geçerli öneri var" if card else info["state"], "fiyat": price,
-                      "yon": info["direction"], "risk": level,
+                      "yon": info["direction"], "risk": level, "fonlama": info.get("funding"),
                       "kart": engine.view(card) if card else None, "islemler": held})
 
     @app.post("/oneri")
@@ -238,22 +233,5 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         return {"durum": "sorun" if engine.problem else "tamam", "sorun": engine.problem,
                 "kaynak": engine.primary.name, "tarama_saati": engine.scan_at, "tarama": engine.stats,
                 "kayit_zinciri_saglam": engine.ledger.verify()}
-
-    if engine.mock and os.getenv("SINYAL_TEST") == "1":
-        @app.post("/test/{action}")
-        async def test_hook(action: str, body: dict):
-            if action == "ilerlet":
-                engine.primary.offset += int(body["dakika"]) * 60_000
-            elif action == "fiyat":
-                engine.primary.price_override[body["sembol"]] = float(body["fiyat"])
-                await engine.tick()
-                await refresh_prices(engine)
-            elif action == "senaryo":
-                engine.store.db.execute("UPDATE validation_status SET passed=?", (int(body["ad"] != "bos"),))
-                await engine.scan()
-            else:
-                raise HTTPException(404)
-            engine.notify("tarama")
-            return {"tamam": True}
 
     return app

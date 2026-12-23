@@ -17,7 +17,7 @@ class PaperBook:
         self.cfg, self.ledger = cfg, ledger
         self.trades: dict[str, dict] = {}   # id -> işlem (bekliyor | acik | kapali | iptal)
         self.by_proposal: dict[str, str] = {}
-        for _, _, kind, body in ledger.entries("islem", "dolum", "kapanis", "iptal", "hedef"):
+        for _, _, kind, body in ledger.entries("islem", "dolum", "kapanis", "iptal", "hedef", "fonlama"):
             self._apply(kind, body)
 
     # -- olaylar ---------------------------------------------------------
@@ -27,12 +27,16 @@ class PaperBook:
             self.by_proposal[b["proposal_id"]] = b["id"]
         elif kind == "dolum":
             self.trades[b["id"]].update(status="acik", entry=b["price"], opened_at=b["at"],
-                                        entry_fee=b["fee"], checked_until=b["at"])
+                                        entry_fee=b["fee"], checked_until=b["at"], funding=0.0, funded_until=b["at"])
         elif kind == "kapanis":
             self.trades[b["id"]].update(status="kapali", exit=b["price"], closed_at=b["at"],
                                         pnl=b["pnl"], exit_reason=b["reason"])
         elif kind == "iptal":
             self.trades[b["id"]].update(status="iptal", closed_at=b["at"])
+        elif kind == "fonlama":
+            t = self.trades[b["id"]]
+            t["funding"] += b["amount"]
+            t["funded_until"] = b["at"]
         elif kind == "hedef":
             self.trades[b["id"]]["take_profit"] = b["take_profit"]
             self.by_proposal[b["proposal_id"]] = b["id"]
@@ -56,7 +60,8 @@ class PaperBook:
             return 0.0
         slip = self.cfg.slippage[t["group"]]
         out = price * (1 - side(t["direction"]) * slip)
-        return side(t["direction"]) * (out - t["entry"]) * t["qty"] - t["entry_fee"] - out * t["qty"] * self.cfg.fee
+        return side(t["direction"]) * (out - t["entry"]) * t["qty"] - t["entry_fee"] \
+            - out * t["qty"] * self.cfg.fee - t["funding"]
 
     # -- eylemler ----------------------------------------------------------
     def open(self, at: int, proposal: dict, bid: float, ask: float) -> dict:
@@ -91,7 +96,7 @@ class PaperBook:
     def _close(self, at: int, t: dict, price: float, reason: str, slip: bool = True):
         s = side(t["direction"])
         out = price * (1 - s * self.cfg.slippage[t["group"]]) if slip else price
-        pnl = s * (out - t["entry"]) * t["qty"] - t["entry_fee"] - out * t["qty"] * self.cfg.fee
+        pnl = s * (out - t["entry"]) * t["qty"] - t["entry_fee"] - out * t["qty"] * self.cfg.fee - t["funding"]
         self._emit(at, "kapanis", {"id": t["id"], "price": out, "at": at, "pnl": pnl, "reason": reason})
 
     def close(self, at: int, trade_id: str, bid: float, ask: float) -> dict:
@@ -103,6 +108,14 @@ class PaperBook:
         elif t["status"] == "acik":
             self._close(at, t, bid if t["direction"] == "AL" else ask, "kullanici")
         return t
+
+    def on_funding(self, symbol: str, rates: list, price: float):
+        """Vadeli fonlama: oran pozitifse AL tarafı öder, SAT tarafı alır."""
+        for t in [x for x in self.active() if x["symbol"] == symbol and x["status"] == "acik"]:
+            for at, rate in rates:
+                if at > t["funded_until"]:
+                    self._emit(at, "fonlama", {"id": t["id"], "at": at, "rate": rate,
+                                               "amount": side(t["direction"]) * rate * price * t["qty"]})
 
     def on_price(self, at: int, symbol: str, o: float, h: float, l: float):
         """Bir mum ya da anlık fiyat (o=h=l) için dolum, stop ve hedef kontrolü.

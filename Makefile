@@ -10,9 +10,6 @@ PY := .venv/bin/python
 run: .venv/.ok          ## gerçek piyasa verisi, sanal para  -> http://localhost:8000
 	$(PY) -m sinyal
 
-demo: .venv/.ok         ## sahte veri  -> http://localhost:8000
-	$(PY) -m sinyal --demo
-
 history: .venv/.ok      ## doğrulama için geçmiş veriyi indirir (uzun sürer)
 	$(PY) -m sinyal.history
 
@@ -29,4 +26,4 @@ e2e: .venv/.ok
 css:
 	npx -y tailwindcss@3.4.17 -c web/tailwind.config.js -i web/input.css -o web/app.css --minify
 
-.PHONY: run demo history validate test e2e css
+.PHONY: run history validate test e2e css

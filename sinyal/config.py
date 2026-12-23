@@ -18,6 +18,11 @@ STABLECOINS = {
     "GUSD", "FRAX", "LUSD", "EUR", "EURI", "GBP", "TRY", "AEUR", "XUSD", "BFUSD", "RLUSD", "USDS",
 }
 WRAPPED = {"WBTC", "WETH", "WBETH", "STETH", "WSTETH", "CBBTC", "BNSOL", "WEETH", "TBTC"}
+# Vadelide listelenen kripto olmayan kontratlar (hisse, emtia); "token" taraması dışında.
+NON_CRYPTO = {
+    "XAU", "XAG", "XPT", "XPD", "PAXG", "XAUT", "TSLA", "NVDA", "AAPL", "MSTR", "COIN", "HOOD", "AMZN",
+    "GOOGL", "META", "MSFT", "CRCL", "PLTR", "INTC", "BZ", "CL", "NATGAS", "SPY", "QQQ", "SNDK", "MU",
+}
 # Kaldıraçlı token ekleri; "JUP" gibi gerçek adlar elenmesin diye taban en az 2 harf olan
 # bilinen bir tokene eklenmiş olmalı (universe.py bunu kontrol eder).
 LEVERAGE_SUFFIXES = ("UP", "DOWN", "BULL", "BEAR", "3L", "3S")
@@ -25,16 +30,16 @@ LEVERAGE_SUFFIXES = ("UP", "DOWN", "BULL", "BEAR", "3L", "3S")
 
 @dataclass
 class Config:
-    source: str = field(default_factory=lambda: os.getenv("SINYAL_SOURCE", "live"))
     var_dir: Path = field(default_factory=lambda: Path(os.getenv("SINYAL_VAR", ROOT / "var")))
     start_equity: float = field(default_factory=lambda: float(os.getenv("SINYAL_KASA", "10000")))
 
     primary_exchange: str = field(default_factory=lambda: os.getenv("SINYAL_BORSA1", "binance"))
-    secondary_exchange: str = field(default_factory=lambda: os.getenv("SINYAL_BORSA2", "kucoin"))
-    third_exchange: str = "kraken"
+    secondary_exchange: str = field(default_factory=lambda: os.getenv("SINYAL_BORSA2", "okx"))
+    fallback_exchange: str = field(default_factory=lambda: os.getenv("SINYAL_BORSA3", "bybit"))
 
     # Maliyet (bölüm 6)
-    fee: float = 0.0026
+    fee: float = 0.0005          # Binance USDT-M standart alıcı (taker) ücreti
+    funding_warn: float = 0.0005  # 8 saatlik fonlama bu yönde bundan yüksekse ajan uyarır
     slippage: tuple = (0.0005, 0.0010, 0.0020)  # ilk 20 / 21-50 / 51-100
     liquidity_coef: tuple = (1.0, 0.85, 0.7)
     min_rr: float = 1.5
@@ -69,8 +74,7 @@ class Config:
 
     @property
     def db_path(self) -> Path:
-        # Demo ve gerçek veri asla aynı deftere yazılmaz.
-        return self.var_dir / ("demo.db" if self.source == "mock" else "sinyal.db")
+        return self.var_dir / "sinyal.db"
 
 
 def liquidity_group(rank: int) -> int:
