@@ -1,0 +1,6 @@
+services:
+  sinyal:
+    build: .
+    ports: ["127.0.0.1:8000:8000"]   # yalnızca bu bilgisayardan erişilir
+    volumes: ["./var:/app/var"]
+    restart: unless-stopped

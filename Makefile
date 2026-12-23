@@ -7,8 +7,8 @@ PY := .venv/bin/python
 	$(PY) -m pip install -q -r requirements.txt
 	@touch $@
 
-run: .venv/.ok          ## gerçek piyasa verisi, sanal para  -> http://localhost:8000
-	$(PY) -m sinyal
+run: .venv/.ok          ## Binance vadeli verisi, sanal para  -> http://localhost:8000
+	./scripts/surekli.sh
 
 history: .venv/.ok      ## doğrulama için geçmiş veriyi indirir (uzun sürer)
 	$(PY) -m sinyal.history
@@ -26,4 +26,6 @@ e2e: .venv/.ok
 css:
 	npx -y tailwindcss@3.4.17 -c web/tailwind.config.js -i web/input.css -o web/app.css --minify
 
-.PHONY: run history validate test e2e css
+dogrula: history validate   ## geçmişi indir ve doğrulamayı çalıştır
+
+.PHONY: dogrula run history validate test e2e css
