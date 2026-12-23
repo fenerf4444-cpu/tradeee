@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sinyal</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body class="bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen">
+<main class="mx-auto max-w-xl px-4 pb-24 pt-4">
+  <div id="demo" hidden class="mb-3 rounded-xl bg-violet-600 px-4 py-2 text-center font-semibold text-white">DEMO: sahte verilerle çalışıyor</div>
+  <p class="mb-3 text-center text-sm text-slate-500 dark:text-slate-400">Sanal parayla deneme. Yatırım tavsiyesi değildir.</p>
+  <header class="mb-4">
+    <div class="flex items-center justify-between gap-2">
+      <h1 class="text-2xl font-bold">Bugünün fırsatları</h1>
+      <button id="theme" class="h-14 w-14 rounded-xl bg-white text-2xl shadow dark:bg-slate-800" aria-label="Temayı değiştir">◐</button>
+    </div>
+    <p class="text-sm text-slate-500 dark:text-slate-400"><span id="scan">Son tarama: —</span> · Bitcoin yönü: <span id="btc" class="font-semibold">—</span></p>
+    <form id="search" class="mt-3 flex gap-2">
+      <input id="q" list="tokens" placeholder="Token ara (örn. SOL)" autocomplete="off"
+             class="h-14 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-4 text-lg dark:border-slate-700 dark:bg-slate-900">
+      <datalist id="tokens"></datalist>
+      <button class="h-14 rounded-xl bg-slate-900 px-6 text-lg font-semibold text-white dark:bg-slate-200 dark:text-slate-900">Ara</button>
+    </form>
+    <div id="band" hidden class="mt-3 rounded-xl bg-amber-300 px-4 py-3 font-semibold text-amber-950"></div>
+  </header>
+
+  <section id="cards" class="space-y-3" aria-live="polite"><p class="rounded-2xl bg-white p-6 text-center dark:bg-slate-900">Yükleniyor…</p></section>
+
+  <section class="mt-8">
+    <div class="flex items-baseline justify-between">
+      <h2 class="text-lg font-bold">Açık işlemler ve bekleyen emirler</h2>
+    </div>
+    <p class="text-sm">Sanal kasa: <span id="equity" class="font-semibold">—</span> · Toplam kâr/zarar: <span id="pnl" class="font-semibold">—</span></p>
+    <div id="open" class="mt-2 space-y-2"></div>
+    <details class="mt-4"><summary class="flex h-14 cursor-pointer items-center font-semibold">Kapanan işlemler</summary><div id="closed" class="space-y-2"></div></details>
+    <button id="weekly" class="mt-2 h-14 w-full rounded-xl border border-slate-300 font-semibold dark:border-slate-700">Haftalık özet: öneriler nasıl sonuçlandı?</button>
+    <p id="weeklytext" hidden class="mt-2 rounded-xl bg-white p-4 dark:bg-slate-900"></p>
+  </section>
+</main>
+
+<div id="detail" hidden class="fixed inset-0 z-10 flex items-end justify-center bg-black/60 sm:items-center">
+  <div class="max-h-[95vh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-white p-5 dark:bg-slate-900 sm:rounded-3xl" role="dialog" aria-modal="true">
+    <div class="flex items-start justify-between">
+      <div>
+        <h2 id="dsym" class="text-2xl font-bold"></h2>
+        <p class="text-lg"><span id="dprice"></span> <span id="ddir" class="ml-2"></span> <span id="drisk" class="ml-2 rounded-full bg-slate-200 px-3 py-1 text-sm font-semibold dark:bg-slate-700" hidden></span></p>
+        <p id="dstate" class="text-sm text-slate-500 dark:text-slate-400"></p>
+      </div>
+      <button id="dclose" class="h-14 w-14 rounded-xl text-2xl" aria-label="Kapat">✕</button>
+    </div>
+    <div class="mt-3 rounded-2xl border border-slate-200 p-4 dark:border-slate-700">
+      <p class="text-xs font-bold uppercase text-slate-500">AI Önerisi</p>
+      <p id="dadvice" class="mt-1 text-lg"></p>
+      <dl id="dlevels" class="mt-2 grid grid-cols-3 gap-2 text-center text-sm"></dl>
+    </div>
+    <div class="mt-4 grid grid-cols-2 gap-2">
+      <button data-kind="AL" class="kind h-14 rounded-xl bg-emerald-600 text-xl font-bold text-white">AL</button>
+      <button data-kind="SAT" class="kind h-14 rounded-xl bg-rose-600 text-xl font-bold text-white">SAT</button>
+      <button data-kind="DIP" class="kind h-14 rounded-xl bg-emerald-600 text-xl font-bold text-white">DİP</button>
+      <button data-kind="TEP" class="kind h-14 rounded-xl bg-rose-600 text-xl font-bold text-white">TEP</button>
+      <button id="openbtn" disabled class="col-span-2 h-16 rounded-xl bg-slate-900 text-xl font-bold text-white disabled:bg-slate-300 disabled:text-slate-500 dark:bg-white dark:text-slate-900 dark:disabled:bg-slate-700 dark:disabled:text-slate-400">İŞLEM AÇ</button>
+      <p id="dwhy" class="col-span-2 text-center text-sm text-amber-700 dark:text-amber-400"></p>
+      <button id="closebtn" disabled class="col-span-2 h-14 rounded-xl border-2 border-slate-900 text-lg font-bold disabled:border-slate-300 disabled:text-slate-400 dark:border-slate-200 dark:disabled:border-slate-700 dark:disabled:text-slate-600">İŞLEMİ KAPAT</button>
+    </div>
+  </div>
+</div>
+
+<div id="confirm" hidden class="fixed inset-0 z-20 flex items-center justify-center bg-black/70 p-4">
+  <div class="w-full max-w-sm rounded-2xl bg-white p-5 dark:bg-slate-800" role="alertdialog" aria-modal="true">
+    <p id="ctext" class="text-lg"></p>
+    <div class="mt-4 grid grid-cols-2 gap-2">
+      <button id="cno" class="h-14 rounded-xl border border-slate-300 font-semibold dark:border-slate-600">Vazgeç</button>
+      <button id="cyes" class="h-14 rounded-xl bg-slate-900 font-semibold text-white dark:bg-white dark:text-slate-900">Evet, kapat</button>
+    </div>
+  </div>
+</div>
+<div id="toast" hidden class="fixed inset-x-4 bottom-4 z-30 mx-auto max-w-xl rounded-xl bg-slate-900 p-4 text-center text-white shadow-lg dark:bg-white dark:text-slate-900" role="status"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const fmt = x => x == null ? "—" : x.toLocaleString("tr-TR", {maximumFractionDigits: Math.abs(x) >= 10000 ? 0 : Math.abs(x) >= 1 ? 2 : 8, minimumFractionDigits: Math.abs(x) >= 1 && Math.abs(x) < 10000 ? 2 : 0});
+const clock = ms => ms ? new Date(ms).toLocaleTimeString("tr-TR", {hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul"}) : "—";
+const name = s => s.split("/")[0];
+const LINE = {AL: "border-emerald-500", SAT: "border-rose-500", BEKLE: "border-slate-400"};
+let selected = null, detail = null, card = null, fetchedAt = 0;
+
+async function api(path, body) {
+  let res;
+  try {
+    res = await fetch(path, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {});
+  } catch { throw {metin_tr: "Uygulamaya ulaşılamıyor. Açık olduğundan emin ol."}; }
+  const data = await res.json().catch(() => ({metin_tr: "Beklenmeyen bir hata oldu, tekrar dene."}));
+  if (!res.ok) throw {status: res.status, metin_tr: data.metin_tr || "Beklenmeyen bir hata oldu, tekrar dene.", ...data};
+  return data;
+}
+function toast(text) { const t = $("toast"); t.textContent = text; t.hidden = false; clearTimeout(t._h); t._h = setTimeout(() => t.hidden = true, 5000); }
+const left = c => Math.max(0, c.kalan_sn - Math.floor((Date.now() - c._at) / 1000));
+const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+function levels(c) {
+  const box = el("dl", "mt-2 grid grid-cols-3 gap-2 text-center text-sm");
+  for (const [k, v] of [["Giriş", c.giris], ["Zarar durdur", c.stop], ["Hedef", c.hedef]]) {
+    const d = el("div", "rounded-lg bg-slate-100 p-2 dark:bg-slate-800");
+    d.append(el("dt", "text-slate-500 dark:text-slate-400", k), el("dd", "font-semibold", fmt(v)));
+    box.append(d);
+  }
+  return box;
+}
+
+function renderCards(data) {
+  const box = $("cards"); box.replaceChildren();
+  if (!data.kartlar.length) { box.append(el("p", "rounded-2xl bg-white p-6 text-center text-lg dark:bg-slate-900", data.metin_tr)); return; }
+  for (const c of data.kartlar) {
+    c._at = Date.now();
+    const b = el("button", `card block w-full rounded-2xl border-l-8 ${LINE[c.yon]} bg-white p-4 text-left shadow dark:bg-slate-900`);
+    b.dataset.symbol = c.sembol;
+    const head = el("div", "flex items-center justify-between");
+    head.append(el("span", "text-xl font-bold", `${name(c.sembol)} · ${c.yon}${c.emir_turu === "limit" ? " (bekleyen emir)" : ""}`),
+                el("span", "rounded-full bg-slate-200 px-3 py-1 text-sm font-semibold dark:bg-slate-700", `Risk: ${c.risk}`));
+    const meta = el("p", "mt-2 text-sm text-slate-500 dark:text-slate-400");
+    meta.append(`Risk/ödül 1 : ${c.rr.toLocaleString("tr-TR", {maximumFractionDigits: 1})} · Miktar ${fmt(c.miktar)} (${fmt(c.tutar)} USDT) · Hazırlandı ${clock(c.hazirlanma)} · `);
+    const rest = el("span", "countdown"); rest._card = c; meta.append(rest);
+    b.append(head, levels(c), el("p", "mt-2", c.gerekce), meta);
+    if (!c.acilabilir && c.engel) b.append(el("p", "mt-1 text-sm font-semibold text-amber-700 dark:text-amber-400", `İzle: ${c.engel}`));
+    b.onclick = () => openDetail(c.sembol);
+    box.append(b);
+  }
+  tickClock();
+}
+
+function tradeRow(t) {
+  const up = t.kz >= 0;
+  const b = el("button", "trade flex min-h-14 w-full items-center justify-between rounded-xl border-l-8 bg-white p-3 text-left dark:bg-slate-900 " +
+               (t.durum === "acik" ? LINE[t.yon] : "border-slate-400"));
+  b.dataset.symbol = t.sembol;
+  const state = t.durum === "bekliyor" ? `bekliyor · ${fmt(t.giris)}` : t.durum === "acik" ? `giriş ${fmt(t.giris)}` : `${t.neden} · ${fmt(t.cikis)}`;
+  b.append(el("span", null, `${name(t.sembol)} · ${t.yon} · ${state}`),
+           el("span", `font-semibold ${t.durum === "bekliyor" ? "text-slate-500" : up ? "text-emerald-600" : "text-rose-600"}`,
+              t.durum === "bekliyor" ? "—" : `${up ? "+" : ""}${fmt(t.kz)} USDT (%${t.kz_yuzde.toLocaleString("tr-TR")})`));
+  b.onclick = () => openDetail(t.sembol);
+  return b;
+}
+
+async function refresh() {
+  try {
+    const [data, trades] = await Promise.all([api("/firsatlar"), api("/islemler")]);
+    $("demo").hidden = !data.demo;
+    $("scan").textContent = `Son tarama: ${clock(data.tarama_saati)}`;
+    $("btc").textContent = data.btc;
+    const warn = data.sorun || data.uyari;
+    $("band").hidden = !warn; $("band").textContent = warn || "";
+    renderCards(data);
+    $("equity").textContent = `${fmt(trades.kasa)} USDT`;
+    $("pnl").textContent = `${trades.toplam_kz >= 0 ? "+" : ""}${fmt(trades.toplam_kz)} USDT`;
+    $("open").replaceChildren(...(trades.acik.length ? trades.acik.map(tradeRow) : [el("p", "text-slate-500", "Açık işlem yok.")]));
+    $("closed").replaceChildren(...(trades.kapali.length ? trades.kapali.map(tradeRow) : [el("p", "text-slate-500", "Henüz kapanan işlem yok.")]));
+    const list = await api("/tokenlar");
+    $("tokens").replaceChildren(...list.map(s => { const o = el("option"); o.value = name(s); return o; }));
+    if (data.yukleniyor) setTimeout(refresh, 3000);
+  } catch (e) {
+    $("band").hidden = false; $("band").textContent = e.metin_tr;
+  }
+}
+
+function showCard(c, fallback) {
+  card = c; if (c) c._at = Date.now();
+  $("dadvice").textContent = c ? `${c.gerekce}` : fallback;
+  $("dlevels").replaceChildren(...(c ? levels(c).children : []));
+  if (c && c.risk) { $("drisk").hidden = false; $("drisk").textContent = `Risk: ${c.risk}`; }
+  updateOpen();
+}
+
+function updateOpen() {
+  const b = $("openbtn"), c = card;
+  const rest = c ? left(c) : 0;
+  b.disabled = !(c && c.acilabilir && rest > 0) || b._busy;
+  b.textContent = c && !c.kullanildi && rest > 0 ? `${c.tur === "kar_al" ? "İŞLEM AÇ (kâr al seviyesini uygula)" : "İŞLEM AÇ"} · ${mmss(rest)}` : "İŞLEM AÇ";
+  $("dwhy").textContent = !c ? "" : c.kullanildi ? "Bu öneri zaten uygulandı." : c.engel || (rest ? "" : "Süre doldu, yeniden iste.");
+}
+
+async function openDetail(symbol) {
+  try {
+    detail = await api(`/token/${encodeURIComponent(symbol)}`);
+  } catch (e) { return toast(e.metin_tr); }
+  selected = detail.sembol;
+  $("dsym").textContent = name(detail.sembol);
+  $("dprice").textContent = detail.fiyat == null ? "" : `${fmt(detail.fiyat)} USDT`;
+  $("ddir").textContent = {"Yukarı": "▲ Yukarı", "Aşağı": "▼ Aşağı", "Yatay": "► Yatay"}[detail.yon] || "";
+  $("drisk").hidden = !detail.risk; $("drisk").textContent = detail.risk ? `Risk: ${detail.risk}` : "";
+  $("dstate").textContent = `Durum: ${detail.durum}`;
+  const has = detail.durum !== "verisi yetersiz, değerlendirilmiyor";
+  document.querySelectorAll(".kind").forEach(b => b.disabled = !has);
+  showCard(detail.kart, !has ? "Bu tokenın verisi yetersiz, değerlendirmiyorum." : "Bir yön seç, o an için bakayım.");
+  const held = detail.islemler[0];
+  $("closebtn").disabled = !held;
+  $("closebtn").dataset.id = held ? held.id : "";
+  $("closebtn").textContent = held && held.durum === "bekliyor" ? "İŞLEMİ KAPAT (bekleyen emri iptal et)" : "İŞLEMİ KAPAT";
+  $("detail").hidden = false;
+}
+
+document.querySelectorAll(".kind").forEach(b => b.onclick = async () => {
+  $("dadvice").textContent = "Bakıyorum…";
+  try {
+    const r = await api("/oneri", {sembol: selected, tur: b.dataset.kind});
+    showCard(r.oneri_yok ? null : r, r.metin_tr);
+  } catch (e) { showCard(null, e.metin_tr); }
+});
+
+$("openbtn").onclick = async () => {
+  const b = $("openbtn"); if (b._busy || !card) return;
+  b._busy = true; b.disabled = true;
+  try {
+    const t = await api("/islem/ac", {oneri_id: card.id});
+    toast(t.durum === "bekliyor" ? "Bekleyen emir kuruldu." : "Sanal işlem güncellendi.");
+    b._busy = false;
+    await openDetail(selected);
+  } catch (e) {
+    b._busy = false;
+    if (e.status === 409) showCard(e.kart, e.metin_tr); else updateOpen();
+    toast(e.metin_tr);
+  }
+  refresh();
+};
+
+const confirmBox = text => new Promise(done => {
+  $("ctext").textContent = text; $("confirm").hidden = false;
+  const end = v => { $("confirm").hidden = true; done(v); };
+  $("cyes").onclick = () => end(true); $("cno").onclick = () => end(false);
+});
+$("closebtn").onclick = async () => {
+  const id = $("closebtn").dataset.id;
+  if (!await confirmBox(`${name(selected)} işlemi şu anki fiyattan kapatılsın mı?`)) return;
+  try { await api("/islem/kapat", {islem_id: id}); toast("Kapatıldı."); await openDetail(selected); }
+  catch (e) { toast(e.metin_tr); }
+  refresh();
+};
+
+$("search").onsubmit = e => { e.preventDefault(); if ($("q").value.trim()) openDetail($("q").value.trim()); };
+$("dclose").onclick = () => $("detail").hidden = true;
+$("weekly").onclick = async () => {
+  try { const w = await api("/ozet/haftalik"); $("weeklytext").textContent = w.metin_tr + (w.tutturma_yuzde == null ? "" : ` Tutturma oranı: %${w.tutturma_yuzde}.`); }
+  catch (e) { $("weeklytext").textContent = e.metin_tr; }
+  $("weeklytext").hidden = false;
+};
+
+function tickClock() {
+  document.querySelectorAll(".countdown").forEach(s => { const r = left(s._card); s.textContent = r ? `${mmss(r)} geçerli` : "süresi doldu"; });
+  if (!$("detail").hidden) updateOpen();
+}
+const setTheme = t => { document.documentElement.classList.toggle("dark", t === "dark"); localStorage.theme = t; };
+setTheme(localStorage.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+$("theme").onclick = () => setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark");
+setInterval(tickClock, 1000);
+new EventSource("/olaylar").onmessage = e => { if (e.data !== "baglandi") refresh(); };
+refresh();
+</script>
+</body>
+</html>
