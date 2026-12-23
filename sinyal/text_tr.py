@@ -16,6 +16,8 @@ REASONS = {
 }
 
 NO_SIGNAL_SYMBOL = "Şu an net bir fırsat görmüyorum. Fiyat kararlı değil, beklemek daha iyi."
+NOTHING_VALIDATED = ("Hiçbir yöntem geçmiş testini geçemediği için öneri göstermiyorum. "
+                     "Tarama arka planda sürüyor.")
 DATA_PROBLEM = "Veri kaynağında sorun var, bekliyorum."
 DISCLAIMER = "Sanal parayla deneme. Yatırım tavsiyesi değildir."
 

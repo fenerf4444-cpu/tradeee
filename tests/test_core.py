@@ -290,3 +290,7 @@ def test_no_order_or_key_code():
     bad = re.compile(r"create_order|createOrder|create_\w*_order|apiKey|api_key|secret=|LIVE_TRADING|ANTHROPIC|withdraw")
     for path in [*root.glob("sinyal/*.py"), *root.glob("web/*.html")]:
         assert not bad.search(path.read_text()), path
+
+
+def test_no_signal_message_names_next_scan_time():
+    assert text_tr.no_signal(NOW).startswith("Şu an net bir fırsat görmüyorum. Bir sonraki tarama saat ")

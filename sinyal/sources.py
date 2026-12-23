@@ -145,7 +145,8 @@ class CcxtSource:
     async def order_book(self, symbol: str) -> dict:
         market, k = await self.resolve(symbol)
         size = (self._ex.market(market).get("contractSize") or 1.0)
-        book = await self._call(self._ex.fetch_order_book, market, 100)
+        depth = 400 if self.name == "okx" else 500
+        book = await self._call(self._ex.fetch_order_book, market, depth)
         return {side: [[p * k, q * size / k] for p, q, *_ in book[side]] for side in ("bids", "asks")}
 
     async def funding_rates(self) -> dict[str, float]:

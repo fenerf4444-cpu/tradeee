@@ -14,6 +14,7 @@ def main():
     p.add_argument("--host", default=os.getenv("SINYAL_HOST", "127.0.0.1"))
     args = p.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("apscheduler").setLevel(logging.ERROR)
     from .api import create_app
     print(f"\n  Sinyal açılıyor: http://localhost:{args.port}\n")
     uvicorn.run(create_app(Config()), host=args.host, port=args.port, log_level="warning")

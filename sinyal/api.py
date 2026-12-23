@@ -16,6 +16,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import risk, text_tr
 from .config import Config, DAY, ROOT
 from .engine import Blocked, Engine, NO_DATA, RISK_LEVELS, Stale, clean
+from .signals import RULE_VERSION
 from .sources import CcxtSource, FallbackSource, KrakenCliCheck, SourceError
 
 log = logging.getLogger("sinyal")
@@ -144,12 +145,18 @@ def create_app(cfg: Config | None = None, engine: Engine | None = None) -> FastA
         if halted:
             cards = []
         loading = engine.scan_at is None
+        passed = len(engine.store.validation(RULE_VERSION))
         message = "İlk tarama sürüyor, birkaç dakika sürebilir." if loading else \
-            text_tr.DATA_PROBLEM if engine.problem else halted or (None if cards else text_tr.no_signal(nxt))
+            text_tr.DATA_PROBLEM if engine.problem else halted or (
+                None if cards else text_tr.NOTHING_VALIDATED if not passed else text_tr.no_signal(nxt))
+        summary = None if loading or engine.problem else {
+            "taranan": engine.stats.get("token", 0) - engine.stats.get("atlanan", 0),
+            "oneriye_kapali": engine.stats.get("oneriye_kapali", 0),
+            "atlanan": engine.stats.get("atlanan", 0), "gecen_yontem": passed}
         return {"tarama_saati": engine.scan_at, "sonraki_tarama": nxt, "simdi": now, "kartlar": cards,
                 "net_sinyal_yok": not cards and not loading, "yukleniyor": loading, "metin_tr": message,
                 "btc": engine.btc_dir, "sorun": text_tr.DATA_PROBLEM if engine.problem else None,
-                "uyari": engine.warning, "sabit_uyari": text_tr.DISCLAIMER}
+                "uyari": engine.warning, "ozet": summary, "sabit_uyari": text_tr.DISCLAIMER}
 
     @app.get("/tokenlar")
     async def tokens():
@@ -168,9 +175,11 @@ def create_app(cfg: Config | None = None, engine: Engine | None = None) -> FastA
             price = (await engine.primary.ticker(symbol))["last"]
         except SourceError:
             price = info["price"]
+        note = (engine.universe or {}).get("blocked", {}).get(symbol)
         volatility = info["row"].get("atr_pct") or 0
         level = card["risk"] if card else RISK_LEVELS[0 if volatility < 0.01 else 1 if volatility < 0.025 else 2]
-        return clean({"sembol": symbol, "durum": "geçerli öneri var" if card else info["state"], "fiyat": price,
+        state = "geçerli öneri var" if card else f"{info['state']} ({note})" if note else info["state"]
+        return clean({"sembol": symbol, "durum": state, "fiyat": price,
                       "yon": info["direction"], "risk": level, "fonlama": info.get("funding"),
                       "kart": engine.view(card) if card else None, "islemler": held})
 

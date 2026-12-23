@@ -191,7 +191,8 @@ class Market:
             start = NOW - (30 if symbol == "NEW/USDT" else 190) * 24 * HOUR
             vol = self.t[symbol]["quote_volume"] / 100 / (50 if symbol == "PUMP/USDT" else 1)
             return [[start + i * 24 * HOUR, 100, 101, 99, 100, vol] for i in range(190 if symbol != "NEW/USDT" else 30)]
-        return [[since + i * HOUR, 100, 101, 99, 100, 10] for i in range(100)]
+        hourly = self.t[symbol]["quote_volume"] / 100 / 24
+        return [[since + i * HOUR, 100, 101, 99, 100, hourly] for i in range(100)]
 
     async def order_book(self, symbol):
         size = 1 if symbol == "THIN/USDT" else 1e6
@@ -207,12 +208,23 @@ def test_universe_filters_and_reasons(cfg):
             return m
 
     out = run(universe.select(cfg, Market(), Second(), [], set(), NOW))
-    assert out["members"] == ["BTC/USDT", "JUP/USDT"]
+    # Taranır ama öneri verilmez: geniş fark, şüpheli hacim, sığ defter.
+    assert out["members"] == ["BTC/USDT", "JUP/USDT", "WIDE/USDT", "PUMP/USDT", "THIN/USDT"]
+    blocked = out["blocked"]
+    assert "farkı" in blocked["WIDE/USDT"] and "şüpheli" in blocked["PUMP/USDT"] and "sığ" in blocked["THIN/USDT"]
+    assert set(blocked) == {"WIDE/USDT", "PUMP/USDT", "THIN/USDT"}
     why = out["excluded"]
     assert why["USDC/USDT"] == "stablecoin" and why["WBTC/USDT"] == "wrapped token"
     assert why["BTCUP/USDT"] == "kaldıraçlı token"
-    assert "farkı" in why["WIDE/USDT"] and "yeni" in why["NEW/USDT"] and "şüpheli" in why["PUMP/USDT"]
-    assert "sığ" in why["THIN/USDT"] and "ikinci" in why["ONLY/USDT"]
+    assert "yeni" in why["NEW/USDT"] and "ikinci" in why["ONLY/USDT"]
+
+
+def test_blocked_token_is_watched_but_never_recommended(engine):
+    day, body = engine.store.latest_universe()
+    engine.store.save_universe(day, body | {"blocked": {"ETH/USDT": "emir defteri sığ"}})
+    run(engine.scan())
+    assert all(engine.proposals[c]["sembol"] != "ETH/USDT" for c in engine.cards)
+    assert engine.info["ETH/USDT"]["state"].startswith("izleniyor")
 
 
 def test_universe_hysteresis_and_open_position(cfg):

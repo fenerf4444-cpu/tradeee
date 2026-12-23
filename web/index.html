@@ -16,6 +16,7 @@
       <button id="theme" class="h-14 w-14 rounded-xl bg-white text-2xl shadow dark:bg-slate-800" aria-label="Temayı değiştir">◐</button>
     </div>
     <p class="text-sm text-slate-500 dark:text-slate-400"><span id="scan">Son tarama: —</span> · Bitcoin yönü: <span id="btc" class="font-semibold">—</span></p>
+    <p id="summary" class="text-sm text-slate-500 dark:text-slate-400"></p>
     <form id="search" class="mt-3 flex gap-2">
       <input id="q" list="tokens" placeholder="Token ara (örn. SOL)" autocomplete="off"
              class="h-14 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-4 text-lg dark:border-slate-700 dark:bg-slate-900">
@@ -148,6 +149,8 @@ async function refresh() {
     const [data, trades] = await Promise.all([api("/firsatlar"), api("/islemler")]);
     $("scan").textContent = `Son tarama: ${clock(data.tarama_saati)}`;
     $("btc").textContent = data.btc;
+    const o = data.ozet;
+    $("summary").textContent = o ? `Taranan: ${o.taranan} token · öneriye kapalı: ${o.oneriye_kapali} · atlanan: ${o.atlanan} · testi geçen yöntem: ${o.gecen_yontem}` : "";
     const warn = data.sorun || data.uyari;
     $("band").hidden = !warn; $("band").textContent = warn || "";
     renderCards(data);

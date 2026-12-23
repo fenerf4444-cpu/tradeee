@@ -163,6 +163,7 @@ class Engine:
         cs = features.cross_section(closes)
         self._corr = closes.pct_change(fill_method=None).tail(720).corr(min_periods=240)
         self.frames = built
+        self.stats["oneriye_kapali"] = len(uni.get("blocked", {}))
         btc = signals.row_dict(built["BTC/USDT"])
         btc_crash = bool(btc["crash4"])
         self.btc_dir = {1: "Yukarı", -1: "Aşağı"}.get(btc["dir4"], "Yatay")
@@ -217,7 +218,7 @@ class Engine:
     def _candidates(self, symbol: str, setups=None, direction=None) -> list:
         """Yalnızca doğrulama kapısını geçmiş kurulumlar. (aday, puan, doğrulama), puana göre sıralı."""
         info = self.info.get(symbol)
-        if not info or "row" not in info:
+        if not info or "row" not in info or symbol in (self.universe or {}).get("blocked", {}):
             return []
         validation, paused = self.store.validation(RULE_VERSION), self.paused()
         group, out = info["group"], []

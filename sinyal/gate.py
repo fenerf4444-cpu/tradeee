@@ -191,7 +191,7 @@ def judge(test: pd.DataFrame, sr_std: float, risk: float) -> tuple[bool, dict, l
         ("200'den az işlem", n < 200), ("20'den az token", tokens < 20),
         ("beklenen getiri sıfır ya da eksi", m["beklenen_r"] <= 0), ("kâr faktörü < 1,2", m["kar_faktoru"] < 1.2),
         ("t-istatistiği < 2", m["t"] < 2), ("şans düzeltmesi sonrası Sharpe <= 0", m["duzeltilmis_sharpe"] <= 0),
-        ("tek token kârın %25'inden fazlası", m["tek_token_payi"] is None or m["tek_token_payi"] > 0.25),
+        ("tek token kârın %25'inden fazlası", m["tek_token_payi"] is not None and m["tek_token_payi"] > 0.25),
         ("Monte Carlo düşüşü > %20", m["mc_dusus"] > 0.20),
     ) if bad]
     return not fails, m, fails
@@ -299,6 +299,8 @@ def report(results: dict, meta: dict) -> str:
 def run(cfg: Config, workers: int) -> str:
     files = sorted((cfg.var_dir / "history").glob("*.parquet"))
     frames = {f"{p.stem}/USDT": pd.read_parquet(p) for p in files}
+    # Kaldırılan kontratlar arşivde hacimsiz düz mumlarla sürer; bunlar işlem değildir.
+    frames = {s: f[f.v > 0].reset_index(drop=True) for s, f in frames.items()}
     frames = {s: f for s, f in frames.items() if len(f) >= 1000}
     if "BTC/USDT" not in frames:
         raise SystemExit("Geçmiş veri yok. Önce: make history")

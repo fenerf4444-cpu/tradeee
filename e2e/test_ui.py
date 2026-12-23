@@ -141,7 +141,7 @@ def test_stop_closes_trade(page, server):
 def test_no_signal_screen_and_search(page, server):
     httpx.post(server + "/test/senaryo", json={"ad": "bos"})
     expect(page.locator(".card")).to_have_count(0)
-    expect(page.locator("#cards")).to_contain_text("Şu an net bir fırsat görmüyorum. Bir sonraki tarama saat")
+    expect(page.locator("#cards")).to_contain_text("Hiçbir yöntem geçmiş testini geçemediği")
     page.fill("#q", "link")
     page.press("#q", "Enter")
     expect(page.locator("#dstate")).to_contain_text("izleniyor, şu an fırsat yok")
